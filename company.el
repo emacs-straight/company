@@ -363,11 +363,7 @@ the minimum padding, and otherwise just the constant one."
                         (assq backend company-safe-backends))
                 (cl-return t))))))
 
-(defcustom company-backends `(company-bbdb
-                              ,@(unless (version<= "26" emacs-version)
-                                  (list 'company-nxml))
-                              ,@(unless (version<= "26" emacs-version)
-                                  (list 'company-css))
+(defcustom company-backends '(company-bbdb
                               company-semantic
                               company-cmake
                               company-capf
@@ -1104,9 +1100,6 @@ minibuffer if it's in configured frontends: use `company-childframe'."
   (or (equal [company-dummy-event] keys)
       (commandp (lookup-key company-my-keymap keys))))
 
-;; To avoid warnings in Emacs < 26.
-(declare-function line-number-display-width "indent.c")
-
 (defun company--posn-col-row (posn)
   (let* ((col-row (if (>= emacs-major-version 29)
                       (with-no-warnings  ;with 2 arguments, but accepts only 1
@@ -1478,7 +1471,10 @@ be recomputed when this value changes."
       (_
        (let ((arg (car args)))
          (when (> (length arg) 0)
-           (let ((backend (or (get-text-property 0 'company-backend arg)
+           (let ((backend (or (get-text-property 0 'company-backend
+                                                 (or (and (eq command 'pre-render)
+                                                          (nth 1 args))
+                                                     arg))
                               (company--multi-first-available backends))))
              (apply backend command args))))))))
 
@@ -1842,6 +1838,8 @@ update if FORCE-UPDATE."
             (while candidates
               (let ((candidate (pop candidates)))
                 (when (and (string= candidate selected)
+                           (equal (company-call-backend 'kind candidate)
+                                  (company-call-backend 'kind selected))
                            (equal (company-call-backend 'annotation candidate)
                                   (company-call-backend 'annotation selected)))
                   (throw 'found t)))
@@ -1883,7 +1881,8 @@ update if FORCE-UPDATE."
           (setq candidates (company--preprocess-candidates
                             (company--fetch-candidates prefix suffix)))
           ;; Save in cache.
-          (push (cons prefix candidates) company-candidates-cache)))
+          (when candidates
+            (push (cons prefix candidates) company-candidates-cache))))
     (setq company--show-inline nil)
     ;; Only now apply the predicate and transformers.
     (company--postprocess-candidates candidates)))
@@ -2072,7 +2071,7 @@ end of the match."
   "Width of the margin that shows the icons, in characters."
   :type 'integer)
 
-(defun company--render-icons-margin (icon-mapping root-dir candidate selected)
+(defun company--render-icons-margin (icon-mapping icons-dir candidate selected)
   (if-let* ((ws (window-system))
             (candidate candidate)
             (kind (company-call-backend 'kind candidate))
@@ -2098,7 +2097,10 @@ end of the match."
                                base-size)
                              (* company-icon-margin dfw))))))
              (spec (list 'image
-                         :file (expand-file-name icon-file root-dir)
+                         :file (concat company-icons-root
+                                       icons-dir
+                                       "/"
+                                       icon-file)
                          :type 'svg
                          :width icon-size
                          :height icon-size
@@ -2127,14 +2129,14 @@ end of the match."
 (defun company-vscode-dark-icons-margin (candidate selected)
   "Margin function which returns icons from vscode's dark theme."
   (company--render-icons-margin company-vscode-icons-mapping
-                                (expand-file-name "vscode-dark" company-icons-root)
+                                "vscode-dark"
                                 candidate
                                 selected))
 
 (defun company-vscode-light-icons-margin (candidate selected)
   "Margin function which returns icons from vscode's light theme."
   (company--render-icons-margin company-vscode-icons-mapping
-                                (expand-file-name "vscode-light" company-icons-root)
+                                "vscode-light"
                                 candidate
                                 selected))
 
@@ -2581,6 +2583,7 @@ For more details see `company-insertion-on-trigger' and
 (defun company--begin-new ()
   (let ((min-prefix (company--prefix-min-length))
         entity c)
+    (setq company-candidates-cache nil)
     (cl-dolist (backend (if company-backend
                             ;; prefer manual override
                             (list company-backend)
@@ -2597,13 +2600,13 @@ For more details see `company-insertion-on-trigger' and
                    (or (not company-inhibit-inside-symbols)
                        company--manual-action
                        (zerop (length (company--suffix-str entity)))))
+          (setq company-backend backend)
           (let ((ignore-case (company-call-backend 'ignore-case)))
             ;; Keep this undocumented, esp. while only 1 backend needs it.
             (company-call-backend 'set-min-prefix min-prefix)
             (setq company-prefix (company--prefix-str entity)
                   company-suffix (company--suffix-str entity)
                   company-point (point)
-                  company-backend backend
                   c (catch 'interrupted
                       (company-calculate-candidates company-prefix ignore-case
                                                     company-suffix)))
@@ -3004,16 +3007,8 @@ each one wraps a part of the input string."
 (defvar company-search-map
   (let ((i 0)
         (keymap (make-keymap)))
-    (if (fboundp 'max-char)
-        (set-char-table-range (nth 1 keymap) (cons #x100 (max-char))
-                              'company-search-printing-char)
-      (with-no-warnings
-        ;; obsolete in Emacs 23
-        (let ((l (generic-character-list))
-              (table (nth 1 keymap)))
-          (while l
-            (set-char-table-default table (car l) 'company-search-printing-char)
-            (setq l (cdr l))))))
+    (set-char-table-range (nth 1 keymap) (cons #x100 (max-char))
+                          'company-search-printing-char)
     (define-key keymap [t] 'company-search-other-char)
     (while (< i ?\s)
       (define-key keymap (make-string 1 i) 'company-search-other-char)
@@ -3452,8 +3447,7 @@ from the candidates list.")
       ;; `display-line-numbers-mode' is enabled in internal buffers
       ;; that breaks width calculation, so need to disable (bug#59311)
       (when (bound-and-true-p display-line-numbers-mode)
-        (with-no-warnings ;; Emacs 25
-          (display-line-numbers-mode -1)))
+        (display-line-numbers-mode -1))
       (delete-region (point-min) (point-max))
       (insert string)
       (if (fboundp #'buffer-text-pixel-size)
@@ -3895,12 +3889,11 @@ If SHOW-VERSION is non-nil, show the version in the echo area."
                                  &optional scrollbar)
   (let* ((margin (length left))
          (common (company--common-or-matches value))
-         (_ (setq value
-                  (company--clean-string
-                   (company-reformat (company--pre-render value)))
-                  annotation (and annotation
+         (_ (setq annotation (and annotation
                                   (company--clean-string
-                                   (company--pre-render annotation t)))))
+                                   (company--pre-render annotation value)))
+                  value (company--clean-string
+                         (company-reformat (company--pre-render value)))))
          (ann-ralign company-tooltip-align-annotations)
          (ann-padding (or company-tooltip-annotation-padding 0))
          (ann-truncate (< width
@@ -3986,8 +3979,8 @@ If SHOW-VERSION is non-nil, show the version in the echo area."
           (push (cons (car md) (cadr md)) res))))
     res))
 
-(defun company--pre-render (str &optional annotation-p)
-  (or (company-call-backend 'pre-render str annotation-p)
+(defun company--pre-render (str &optional orig-str)
+  (or (company-call-backend 'pre-render str orig-str)
       (progn
         (when (or (text-property-not-all 0 (length str) 'face nil str)
                   (text-property-not-all 0 (length str) 'mouse-face nil str))
@@ -4083,11 +4076,6 @@ If SHOW-VERSION is non-nil, show the version in the echo area."
  "use `company-quick-access-hint-key' instead,
 but adjust the expected values appropriately."
  "0.10.0")
-
-(defsubst company--window-height ()
-  (if (fboundp 'window-screen-lines)
-      (floor (window-screen-lines))
-    (window-body-height)))
 
 (defun company--window-width (&optional pixelwise)
   (let ((ww (window-body-width nil pixelwise)))
@@ -4423,7 +4411,7 @@ Value of SELECTED determines the added face."
   "Calculate the appropriate tooltip height.
 Returns a negative number if the tooltip should be displayed above point."
   (let* ((lines (company--row))
-         (below (- (company--window-height) 1 lines)))
+         (below (- (floor (window-screen-lines)) 1 lines)))
     (if (and (< below (min company-tooltip-minimum
                            (if company-search-mode
                                (1+ company-candidates-length)
@@ -4756,19 +4744,20 @@ Delay is determined by `company-tooltip-idle-delay'."
     (and old (not (eq new 'no)))))
 
 (defun company--show-inline-check ()
-  (let* ((boundaries (and company-candidates (company--boundaries)))
-         (prefix (car boundaries))
-         (suffix (cdr boundaries))
-         (ignore-case (company-call-backend 'ignore-case))
-         (candidate (car company-candidates)))
-    (and (not (cdr company-candidates))
-         company-common
-         (not (eq t (compare-strings prefix nil nil
-                                     candidate nil nil
-                                     t)))
-         (string-suffix-p suffix candidate ignore-case)
-         (or (eq ignore-case 'keep-prefix)
-             (string-prefix-p prefix company-common)))))
+  (when (and (not (cdr company-candidates))
+             company-common
+             company-selection)
+    (let* ((boundaries (and company-candidates (company--boundaries)))
+           (prefix (car boundaries))
+           (suffix (cdr boundaries))
+           (ignore-case (company-call-backend 'ignore-case))
+           (candidate (car company-candidates)))
+      (and (not (eq t (compare-strings prefix nil nil
+                                       candidate nil nil
+                                       t)))
+           (string-suffix-p suffix candidate ignore-case)
+           (or (eq ignore-case 'keep-prefix)
+               (string-prefix-p prefix company-common))))))
 
 (defun company-tooltip-visible-p ()
   "Returns whether the tooltip is visible."
