@@ -2613,7 +2613,8 @@ For more details see `company-insertion-on-trigger' and
             (cond
              ((or (null c) (eq c 'new-input))
               (when company--manual-action
-                (message "No completion found")))
+                (message "No completion found"))
+              (company-cancel))
              ((and company-abort-on-unique-match
                    (company--unique-match-p c company-prefix company-suffix ignore-case)
                    (if company--manual-action
@@ -2884,13 +2885,17 @@ each one wraps a part of the input string."
                "\\|")))
 
 (defun company--permutations (lst)
-  (if (not lst)
-      '(nil)
+  (cond
+   ((not lst)
+    '(nil))
+   ((not (cdr lst))
+    (list lst))
+   (t
     (mapcan
      (lambda (e)
        (mapcar (lambda (perm) (cons e perm))
                (company--permutations (cl-remove e lst :count 1))))
-     lst)))
+     lst))))
 
 (defun company--search (text lines)
   (let ((re (funcall company-search-regexp-function text))
@@ -2984,9 +2989,9 @@ each one wraps a part of the input string."
   "Abort searching the completion candidates."
   (interactive)
   (company--search-assert-enabled)
-  (company-search-mode 0)
   (company-set-selection company--search-old-selection t)
-  (setq company-selection-changed company--search-old-changed))
+  (setq company-selection-changed company--search-old-changed)
+  (company-search-mode 0))
 
 (defun company-search-other-char ()
   (interactive)
@@ -3469,9 +3474,9 @@ from the candidates list.")
             (when dedicated
               (set-window-dedicated-p nil dedicated))))))))
 
-(defun company--string-width (str)
+(defun company--string-width (str &optional spw)
   (if (display-graphic-p)
-      (ceiling (/ (company--string-pixel-width str)
+      (ceiling (/ (or spw (company--string-pixel-width str))
                   (float (default-font-width))))
     (string-width str)))
 
@@ -3788,6 +3793,7 @@ If SHOW-VERSION is non-nil, show the version in the echo area."
                   current-capf (car (bound-and-true-p
                                      company-capf--current-completion-data)))
           (error (setq annotations 'error)))))
+    (run-hook-with-args 'company-after-completion-hook nil)
     (pop-to-buffer (get-buffer-create "*company-diag*"))
     (setq buffer-read-only nil)
     (erase-buffer)
@@ -4015,12 +4021,13 @@ If SHOW-VERSION is non-nil, show the version in the echo area."
                "")
               (t
                ;; FIXME: Maybe move that counting later to a non-replacement loop.
-               (let ((msw (company--string-width match)))
+               (let* ((spw (company--string-pixel-width match))
+                      (sw (company--string-width match spw)))
                  (cl-incf add-pixels
                           (- (* (default-font-width)
-                                msw)
-                             (company--string-pixel-width match)))
-                 (cl-incf add-length (- msw (length match)))
+                                sw)
+                             spw))
+                 (cl-incf add-length (- sw (length match)))
                  match
                  ))
               ))
