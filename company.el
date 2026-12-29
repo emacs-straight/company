@@ -1095,10 +1095,9 @@ minibuffer if it's in configured frontends: use `company-childframe'."
 (defun company-uninstall-map ()
   (kill-local-variable 'company-emulation-alist))
 
-(defun company--company-command-p (keys)
-  "Checks if the keys are part of company's overriding keymap"
-  (or (equal [company-dummy-event] keys)
-      (commandp (lookup-key company-my-keymap keys))))
+(defun company--company-command-p ()
+  "Non-nil if the command being executed is part of company's overriding keymap"
+  (where-is-internal this-command (list company-my-keymap) nil nil t))
 
 (defun company--posn-col-row (posn)
   (let* ((col-row (if (>= emacs-major-version 29)
@@ -2989,14 +2988,19 @@ each one wraps a part of the input string."
   "Abort searching the completion candidates."
   (interactive)
   (company--search-assert-enabled)
-  (company-set-selection company--search-old-selection t)
-  (setq company-selection-changed company--search-old-changed)
-  (company-search-mode 0))
+  (company--search-update-predicate "")
+  (let ((os company--search-old-selection)
+        (soc company--search-old-changed))
+    (company-search-mode 0)
+    (company-set-selection os t)
+    (setq company-selection-changed soc)))
 
 (defun company-search-other-char ()
   (interactive)
   (company--search-assert-enabled)
+  (company--search-update-predicate "")
   (company-search-mode 0)
+  (company-call-frontends 'update)
   (company--unread-this-command-keys))
 
 (defun company-search-delete-char ()
@@ -3055,14 +3059,12 @@ Don't start this directly, use `company-search-candidates' or
                   company--search-old-changed company-selection-changed)
             (company-call-frontends 'update)
             (company-enable-overriding-keymap company-search-map))
-        (setq company-search-mode nil))
+        (setq company-search-mode nil
+              company-search-filtering nil))
     (kill-local-variable 'company-search-string)
     (kill-local-variable 'company-search-filtering)
     (kill-local-variable 'company--search-old-selection)
     (kill-local-variable 'company--search-old-changed)
-    (when company-backend
-      (company--search-update-predicate "")
-      (company-call-frontends 'update))
     (company-enable-overriding-keymap company-active-map)))
 
 (defun company--search-assert-enabled ()
@@ -3154,27 +3156,35 @@ With ARG, move by that many elements."
   (interactive)
   (company-set-selection (1- company-candidates-length)))
 
-(defun company-next-page ()
-  "Select the candidate one page further."
-  (interactive)
+(defun company-next-page (&optional arg)
+  "Select the candidate one page further.
+With ARG, move by that many pages."
+  (interactive "p")
   (when (company-manual-begin)
-    (if (and company-selection-wrap-around
-             (= company-selection (1- company-candidates-length)))
-        (company-set-selection 0)
+    (setq arg (or arg 1))
+    (if (and
+         company-selection-wrap-around
+         (/= arg 0)
+         (eql company-selection
+              (if (> arg 0)
+                  (1- company-candidates-length)
+                company-selection-default)))
+        (company-set-selection
+         (if (> arg 0)
+             company-selection-default
+           (1- company-candidates-length)))
       (let (company-selection-wrap-around)
-        (company-set-selection (+ company-selection
-                                  company-tooltip-limit))))))
+        (company-set-selection
+         (+ (or company-selection
+                company-selection-default
+                -1)
+            (* arg
+               company-tooltip-limit)))))))
 
-(defun company-previous-page ()
+(defun company-previous-page (&optional arg)
   "Select the candidate one page earlier."
-  (interactive)
-  (when (company-manual-begin)
-    (if (and company-selection-wrap-around
-             (zerop company-selection))
-        (company-set-selection (1- company-candidates-length))
-      (let (company-selection-wrap-around)
-        (company-set-selection (- company-selection
-                                  company-tooltip-limit))))))
+  (interactive "p")
+  (company-next-page (- (or arg 1))))
 
 (defun company--event-col-row (event)
   (company--posn-col-row (event-start event)))

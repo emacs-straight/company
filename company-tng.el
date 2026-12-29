@@ -111,10 +111,13 @@ confirm the selection and finish the completion."
      (let* ((ov company-tng--overlay)
             (selected (and company-selection
                            (nth company-selection company-candidates)))
-            (prefix (length (car (company--boundaries)))))
-       (move-overlay ov (- (point) prefix) (point))
+            (boundaries (company--boundaries)))
+       (move-overlay ov (- (point) (length (car boundaries)))
+                     (+ (point) (length (cdr boundaries))))
        (overlay-put ov
-                    (if (= prefix 0) 'after-string 'display)
+                    (if (= (overlay-start ov)
+                           (overlay-end ov))
+                        'after-string 'display)
                     selected)))
     (hide
      (when company-tng--overlay
@@ -122,7 +125,7 @@ confirm the selection and finish the completion."
        (kill-local-variable 'company-tng--overlay)))
     (pre-command
      (when (and company-selection
-                (not (company--company-command-p (this-command-keys))))
+                (not (company--company-command-p)))
        (company--unread-this-command-keys)
        (setq this-command 'company-complete-selection)))
     (post-command
@@ -168,12 +171,9 @@ confirm the selection and finish the completion."
   :global t
   (cond
    (company-tng-mode
-    (setq company-frontends
-          (add-to-list 'company-frontends 'company-tng-frontend))
+    (add-to-list 'company-frontends 'company-tng-frontend)
     (when company-tng-auto-configure
-      (setq company-frontends '(company-tng-frontend
-                                company-pseudo-tooltip-frontend
-                                company-echo-metadata-frontend))
+      (advice-add #'company--show-inline-p :override #'ignore)
       (setq company-require-match nil
             company-clang-insert-arguments nil
             company-semantic-insert-arguments nil
@@ -183,10 +183,9 @@ confirm the selection and finish the completion."
       (setq company-active-map company-tng-map))
     (setq company-selection-default nil))
    (t
+    (advice-remove #'company--show-inline-p #'ignore)
     (setq company-frontends
-          '(company-pseudo-tooltip-unless-just-one-frontend
-            company-preview-if-just-one-frontend
-            company-echo-metadata-frontend))
+          (delq 'company-tng-frontend company-frontends))
     (when company-tng-auto-configure
       (setq company-require-match 'company-explicit-action-p
             company-clang-insert-arguments t
