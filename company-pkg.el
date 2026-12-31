@@ -1,2 +1,2 @@
 ;; Generated package description from company.el  -*- no-byte-compile: t; lexical-binding:t -*-
-(define-package "company" "1.3.1.0.20261228.39" "Modular text completion framework" '((emacs "26.1") (posframe "1.5.1")) :commit "0329db148ed3a6c80dee7b5f0c63adffaa72ed58" :maintainer '("Dmitry Gutov" . "dmitry@gutov.dev") :keywords '("abbrev" "convenience" "matching") :url "http://company-mode.github.io/")
+(define-package "company" "1.3.1.0.20261230.40" "Modular text completion framework" '((emacs "26.1") (posframe "1.5.1")) :commit "88bfc5db83388b59dda6257bcfdc8e6872f9a59e" :maintainer '("Dmitry Gutov" . "dmitry@gutov.dev") :keywords '("abbrev" "convenience" "matching") :url "http://company-mode.github.io/")
